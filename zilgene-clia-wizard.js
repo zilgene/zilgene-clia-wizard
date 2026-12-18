@@ -211,7 +211,7 @@
       cert: { route: 'compliance', aos: [], specAO: {} },
       tests: [],
       people: [{ id: 'p1', last: '', first: '', mi: '', roles: { LD: true }, tc: [], ts: [], level: 'H', degree: '', license: '', notes: '', phone: '' }],
-      otherLabs: [],
+      otherLabs: [], ldOther: '',
       signer: 'director',
     };
   }
@@ -363,8 +363,14 @@
         if (A.level === 'M' && ['MS', 'BS'].includes(ld.degree)) C('people', 'Check that the director’s lab training, experience and supervisory experience meet 42 CFR 493.1405.');
         if (A.level === 'P' && !['MDP', 'MD'].includes(ld.degree)) C('people', 'A PPM director must be a physician, midlevel practitioner or dentist (42 CFR 493.1355).');
         C('people', 'Send proof of the director’s qualifications with the form: license, diploma or transcripts, and experience.');
-        const n = st.otherLabs.filter(o => o.clia || o.name).length;
+        const n = st.ldOther === 'yes' ? st.otherLabs.filter(o => o.clia || o.name).length : 0;
         if (n > 4) B('people', 'The director already directs ' + n + ' other labs. For PPM, Compliance or Accreditation certificates, one person may direct no more than five labs in total.');
+      }
+      if (!st.ldOther) B('people', 'Answer whether the director also directs other separately certified labs (CMS-116 section 10).');
+      if (st.ldOther === 'yes') {
+        const ol = st.otherLabs.filter(o => o.clia || o.name);
+        if (!ol.length) B('people', 'List the other labs the director directs, with their CLIA numbers.');
+        ol.forEach((o, j) => { if (!parseClia(o.clia)) B('people', 'Other lab ' + (j + 1) + ': enter its CLIA number in the format 45D1234567.'); if (!String(o.name || '').trim()) B('people', 'Other lab ' + (j + 1) + ': enter the laboratory name.'); });
       }
       if (A.level === 'H') C('people', 'The director must be on site at least once every six months, with at least four months between visits.');
     }
@@ -632,7 +638,7 @@
     if (ct.foreign === 'yes') text('6-9-3', ct.country);
 
     // 10. Director affiliation
-    const ol = st.otherLabs.filter(o => o.clia || o.name);
+    const ol = st.ldOther === 'yes' ? st.otherLabs.filter(o => o.clia || o.name) : [];
     ol.slice(0, 5).forEach((o, i) => { text(`6-10-${i + 1}-1`, o.clia); text(`6-10-${i + 1}-2`, o.name); });
     if (ol.length > 5) att.push({ heading: 'Section 10. Director affiliation with other laboratories (continued)', cols: [{ label: 'CLIA number', w: 140 }, { label: 'Name of laboratory', w: 392 }], rows: ol.slice(5).map(o => [o.clia, o.name]) });
 
@@ -798,8 +804,8 @@
     <h3>What are you applying for?</h3>
     ${radios('app.type', [['initial', 'Initial application', 'New laboratory'], ['survey', 'Survey', ''], ['certtype', 'Change in certificate type', ''], ['director', 'Change in laboratory director', ''], ['other', 'Other change', '']], { r: 1 })}
     <div class="grid">
-      ${ap.type === 'initial' ? inp('app.startDate', 'Anticipated start date of testing', { type: 'date' })
-        : inp('app.clia', 'Current CLIA number', { ph: '45D1234567', max: 12 }) + inp('app.effDate', 'Effective date of the change', { type: 'date' })}
+      ${ap.type === 'initial' ? inp('app.startDate', 'Anticipated start date of testing', { type: 'date', hint: 'The form’s “Effective date” is only for changes to an existing certificate, so it stays blank on an initial application.' })
+        : inp('app.clia', 'Current CLIA number', { ph: '45D1234567', max: 12 }) + inp('app.effDate', 'Effective date of the change', { type: 'date', hint: 'Goes in the “Effective date” box in section 1.' })}
       ${ap.type === 'other' ? inp('app.otherText', 'Describe the change', { cls: 'wide' }) : ''}
     </div>
     <div class="callout"><b>Have ready:</b> your list of tests with kit or instrument and manufacturer, estimated annual volumes, the owner's details, and the name and qualifications of everyone on the CMS-209: director, consultants, supervisors and testing staff. ${intl ? 'International laboratories coordinate with CMS directly rather than a State Agency.' : ''}</div>`;
@@ -985,9 +991,12 @@
     </fieldset>`;
   }
   function vOtherLabs(A) {
-    return `<div class="sub"><span>Other separately certified labs this director directs</span>
-      ${st.otherLabs.map((o, j) => `<div class="grid ol">${inp(`otherLabs.${j}.clia`, 'CLIA number', { ph: '45D1234567' })}${inp(`otherLabs.${j}.name`, 'Laboratory name')}<button type="button" class="x" data-act="delLab" data-i="${j}" aria-label="Remove lab">×</button></div>`).join('')}
-      <button type="button" class="link" data-act="addLab">Add a lab</button>${A.cert !== 'waiver' ? '<small class="block">For PPM, Compliance and Accreditation certificates, one person may direct at most five labs in total.</small>' : ''}</div>`;
+    const yes = st.ldOther === 'yes';
+    return `<div class="sub"><p class="q">Does this director also direct other separately certified labs? <small>CMS-116 section 10</small></p>
+      ${radios('ldOther', [['no', 'No, only this lab'], ['yes', 'Yes']], { r: 1 })}
+      ${yes ? st.otherLabs.map((o, j) => `<div class="grid ol">${inp(`otherLabs.${j}.clia`, 'CLIA number', { ph: '45D1234567', max: 12 })}${inp(`otherLabs.${j}.name`, 'Laboratory name')}<button type="button" class="x" data-act="delLab" data-i="${j}" aria-label="Remove lab">×</button></div>`).join('')
+        + '<button type="button" class="link" data-act="addLab">Add another lab</button>' : ''}
+      ${A.cert !== 'waiver' ? '<small class="block">For PPM, Compliance and Accreditation certificates, one person may direct at most five labs in total, this one included.</small>' : ''}</div>`;
   }
 
   function vReview() {
@@ -1060,6 +1069,7 @@
     if (t.dataset.pk) { panel[t.dataset.pk] = t.value; return; }
     if (!t.dataset.k) return;
     setPath(st, t.dataset.k, t.type === 'checkbox' ? t.checked : t.value);
+    if (t.dataset.k === 'ldOther' && t.value === 'yes' && !st.otherLabs.length) st.otherLabs.push({ clia: '', name: '' });
     save();
     if (t.hasAttribute('data-r') && (t.type === 'radio' || t.type === 'checkbox' || t.tagName === 'SELECT')) render(); else refresh();
   });
